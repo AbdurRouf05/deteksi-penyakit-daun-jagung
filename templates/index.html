@@ -1,0 +1,402 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Deteksi Penyakit Daun Jagung - CNN</title>
+  <style>
+    :root {
+      --bg: #f4f7f2;
+      --card: #ffffff;
+      --primary: #2e7d32;
+      --primary-dark: #1b5e20;
+      --primary-soft: #e8f5e9;
+      --text: #1f2937;
+      --muted: #6b7280;
+      --border: #dce5d8;
+      --healthy: #15803d;
+      --warning: #b45309;
+      --danger: #b91c1c;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      padding: 28px 16px 48px;
+    }
+
+    .container {
+      max-width: 900px;
+      margin: 0 auto;
+    }
+
+    header {
+      text-align: center;
+      margin-bottom: 24px;
+    }
+
+    header h1 {
+      font-size: 1.85rem;
+      color: var(--primary-dark);
+      margin-bottom: 6px;
+    }
+
+    header p {
+      color: var(--muted);
+      font-size: 0.98rem;
+    }
+
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      margin-top: 10px;
+      padding: 5px 12px;
+      border-radius: 999px;
+      font-size: 0.82rem;
+      font-weight: 600;
+      background: var(--primary-soft);
+      color: var(--primary-dark);
+    }
+
+    .status-pill.error {
+      background: #fee2e2;
+      color: var(--danger);
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 20px;
+      align-items: start;
+    }
+
+    @media (max-width: 760px) {
+      .grid { grid-template-columns: 1fr; }
+    }
+
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 22px;
+      box-shadow: 0 4px 16px rgba(27, 94, 32, 0.05);
+    }
+
+    .card h2 {
+      font-size: 1.08rem;
+      margin-bottom: 14px;
+      color: var(--primary-dark);
+    }
+
+    .dropzone {
+      border: 2px dashed #9cc3a0;
+      border-radius: 12px;
+      background: #f9fcf8;
+      padding: 28px 16px;
+      text-align: center;
+      cursor: pointer;
+      transition: all 0.2s ease;
+    }
+
+    .dropzone:hover, .dropzone.dragover {
+      border-color: var(--primary);
+      background: var(--primary-soft);
+    }
+
+    .dropzone p {
+      color: var(--muted);
+      font-size: 0.92rem;
+      margin-top: 6px;
+    }
+
+    .preview-wrap {
+      margin-top: 16px;
+      display: none;
+      text-align: center;
+    }
+
+    .preview-wrap img {
+      max-width: 100%;
+      max-height: 270px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      object-fit: contain;
+    }
+
+    .btn {
+      width: 100%;
+      margin-top: 16px;
+      padding: 12px 18px;
+      border: none;
+      border-radius: 10px;
+      background: var(--primary);
+      color: #fff;
+      font-size: 0.98rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.2s;
+    }
+
+    .btn:hover:not(:disabled) { background: var(--primary-dark); }
+    .btn:disabled { opacity: 0.55; cursor: not-allowed; }
+
+    .placeholder {
+      color: var(--muted);
+      text-align: center;
+      padding: 48px 12px;
+      font-size: 0.94rem;
+    }
+
+    .badge {
+      display: inline-block;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 0.8rem;
+      font-weight: 700;
+      margin-bottom: 8px;
+    }
+
+    .badge.healthy { background: #dcfce7; color: var(--healthy); }
+    .badge.warning { background: #fef3c7; color: var(--warning); }
+    .badge.danger  { background: #fee2e2; color: var(--danger); }
+
+    .result-title {
+      font-size: 1.25rem;
+      font-weight: 700;
+      margin-bottom: 4px;
+    }
+
+    .confidence-big {
+      font-size: 0.92rem;
+      color: var(--muted);
+      margin-bottom: 14px;
+    }
+
+    .info-box {
+      background: #f8faf7;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 14px;
+      margin-bottom: 12px;
+      font-size: 0.9rem;
+      line-height: 1.5;
+    }
+
+    .info-box strong {
+      display: block;
+      margin-bottom: 4px;
+      color: var(--primary-dark);
+    }
+
+    .prob-list { margin-top: 14px; }
+
+    .prob-item { margin-bottom: 10px; }
+
+    .prob-head {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.86rem;
+      margin-bottom: 4px;
+    }
+
+    .bar-bg {
+      height: 8px;
+      background: #e5ebe3;
+      border-radius: 999px;
+      overflow: hidden;
+    }
+
+    .bar-fill {
+      height: 100%;
+      background: var(--primary);
+      border-radius: 999px;
+      transition: width 0.35s ease;
+    }
+
+    .error-msg {
+      margin-top: 12px;
+      padding: 10px 12px;
+      border-radius: 8px;
+      background: #fee2e2;
+      color: var(--danger);
+      font-size: 0.88rem;
+      display: none;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>Deteksi Penyakit Daun Jagung</h1>
+      <p>Klasifikasi 5 kelas kondisi daun jagung menggunakan Convolutional Neural Network (CNN)</p>
+      <div id="modelStatus" class="status-pill">Memeriksa status model...</div>
+    </header>
+
+    <div class="grid">
+      <div class="card">
+        <h2>1. Unggah Foto Daun Jagung</h2>
+        <div id="dropzone" class="dropzone">
+          <strong>Klik untuk memilih gambar</strong>
+          <p>atau seret &amp; lepas file (JPG, PNG, WEBP) ke sini</p>
+          <input id="fileInput" type="file" accept="image/*" hidden />
+        </div>
+
+        <div id="previewWrap" class="preview-wrap">
+          <img id="previewImg" alt="Preview daun jagung" />
+        </div>
+
+        <button id="predictBtn" class="btn" disabled>Analisis Daun Jagung</button>
+        <div id="errorMsg" class="error-msg"></div>
+      </div>
+
+      <div class="card">
+        <h2>2. Hasil Klasifikasi CNN</h2>
+        <div id="resultPlaceholder" class="placeholder">
+          Unggah foto daun jagung lalu klik <strong>Analisis Daun Jagung</strong> untuk melihat hasil prediksi.
+        </div>
+
+        <div id="resultBox" style="display:none;">
+          <span id="statusBadge" class="badge"></span>
+          <div id="resultTitle" class="result-title"></div>
+          <div id="confidenceText" class="confidence-big"></div>
+
+          <div class="info-box">
+            <strong>Deskripsi Gejala</strong>
+            <span id="descText"></span>
+          </div>
+
+          <div class="info-box">
+            <strong>Saran Penanganan</strong>
+            <span id="adviceText"></span>
+          </div>
+
+          <div class="prob-list">
+            <strong style="font-size:0.9rem; color:var(--primary-dark);">Probabilitas 5 Kelas:</strong>
+            <div id="probItems" style="margin-top:8px;"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const dropzone = document.getElementById("dropzone");
+    const fileInput = document.getElementById("fileInput");
+    const previewWrap = document.getElementById("previewWrap");
+    const previewImg = document.getElementById("previewImg");
+    const predictBtn = document.getElementById("predictBtn");
+    const errorMsg = document.getElementById("errorMsg");
+    const resultPlaceholder = document.getElementById("resultPlaceholder");
+    const resultBox = document.getElementById("resultBox");
+    const modelStatus = document.getElementById("modelStatus");
+
+    let selectedFile = null;
+
+    async function checkHealth() {
+      try {
+        const res = await fetch("/api/health");
+        const data = await res.json();
+        if (data.model_ready) {
+          const acc = data.best_val_acc ? ` | Val Acc ${(data.best_val_acc * 100).toFixed(1)}%` : "";
+          modelStatus.textContent = `Model Siap (${data.arch}${acc})`;
+          modelStatus.classList.remove("error");
+        } else {
+          modelStatus.textContent = "Model belum tersedia — jalankan python train.py dahulu";
+          modelStatus.classList.add("error");
+        }
+      } catch {
+        modelStatus.textContent = "Tidak dapat terhubung ke server API";
+        modelStatus.classList.add("error");
+      }
+    }
+
+    function handleFile(file) {
+      if (!file) return;
+      selectedFile = file;
+      errorMsg.style.display = "none";
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        previewImg.src = e.target.result;
+        previewWrap.style.display = "block";
+      };
+      reader.readAsDataURL(file);
+      predictBtn.disabled = false;
+    }
+
+    dropzone.addEventListener("click", () => fileInput.click());
+    fileInput.addEventListener("change", (e) => handleFile(e.target.files[0]));
+    dropzone.addEventListener("dragover", (e) => {
+      e.preventDefault();
+      dropzone.classList.add("dragover");
+    });
+    dropzone.addEventListener("dragleave", () => dropzone.classList.remove("dragover"));
+    dropzone.addEventListener("drop", (e) => {
+      e.preventDefault();
+      dropzone.classList.remove("dragover");
+      if (e.dataTransfer.files.length > 0) handleFile(e.dataTransfer.files[0]);
+    });
+
+    predictBtn.addEventListener("click", async () => {
+      if (!selectedFile) return;
+      errorMsg.style.display = "none";
+      predictBtn.disabled = true;
+      predictBtn.textContent = "Menganalisis gambar...";
+
+      try {
+        const formData = new FormData();
+        formData.append("file", selectedFile);
+
+        const res = await fetch("/api/predict", { method: "POST", body: formData });
+        const data = await res.json();
+
+        if (!res.ok) {
+          throw new Error(data.detail || "Terjadi kesalahan saat prediksi.");
+        }
+
+        const badge = document.getElementById("statusBadge");
+        badge.textContent = data.status;
+        badge.className = `badge ${data.severity || "warning"}`;
+
+        document.getElementById("resultTitle").textContent = data.nama_id;
+        document.getElementById("confidenceText").textContent =
+          `Tingkat Keyakinan (Confidence): ${data.confidence}% • Arsitektur: ${data.model_arch}`;
+        document.getElementById("descText").textContent = data.deskripsi;
+        document.getElementById("adviceText").textContent = data.penanganan;
+
+        const probItems = document.getElementById("probItems");
+        probItems.innerHTML = "";
+        data.probabilities.forEach((item) => {
+          const row = document.createElement("div");
+          row.className = "prob-item";
+          row.innerHTML = `
+            <div class="prob-head">
+              <span>${item.label}</span>
+              <strong>${item.confidence.toFixed(2)}%</strong>
+            </div>
+            <div class="bar-bg">
+              <div class="bar-fill" style="width:${Math.max(item.confidence, 1)}%"></div>
+            </div>
+          `;
+          probItems.appendChild(row);
+        });
+
+        resultPlaceholder.style.display = "none";
+        resultBox.style.display = "block";
+      } catch (err) {
+        errorMsg.textContent = err.message;
+        errorMsg.style.display = "block";
+      } finally {
+        predictBtn.disabled = false;
+        predictBtn.textContent = "Analisis Daun Jagung";
+      }
+    });
+
+    checkHealth();
+  </script>
+</body>
+</html>
