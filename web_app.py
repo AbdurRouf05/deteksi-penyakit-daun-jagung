@@ -15,7 +15,8 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from predict import CornLeafPredictor
 
 BASE_DIR = Path(__file__).resolve().parent
-MODEL_PATH = BASE_DIR / "models" / "corn_leaf_cnn.pth"
+ONNX_PATH = BASE_DIR / "models" / "corn_leaf_cnn.onnx"
+PTH_PATH = BASE_DIR / "models" / "corn_leaf_cnn.pth"
 TEMPLATE_PATH = BASE_DIR / "templates" / "index.html"
 ALLOWED_CONTENT_TYPES = {"image/jpeg", "image/jpg", "image/png", "image/webp", "image/bmp"}
 MAX_UPLOAD_MB = 15
@@ -29,10 +30,21 @@ app = FastAPI(
 predictor: Optional[CornLeafPredictor] = None
 
 
+def get_active_model_path() -> Optional[Path]:
+    if ONNX_PATH.exists():
+        return ONNX_PATH
+    if PTH_PATH.exists():
+        return PTH_PATH
+    return None
+
+
 def get_predictor() -> CornLeafPredictor:
     global predictor
     if predictor is None:
-        predictor = CornLeafPredictor(MODEL_PATH)
+        model_path = get_active_model_path()
+        if model_path is None:
+            raise FileNotFoundError("Model tidak ditemukan (.onnx maupun .pth).")
+        predictor = CornLeafPredictor(model_path)
     return predictor
 
 
@@ -45,12 +57,14 @@ async def home():
 
 @app.get("/api/health")
 async def health():
-    model_ready = MODEL_PATH.exists()
-    info = {"status": "ok", "model_ready": model_ready, "model_path": str(MODEL_PATH)}
+    model_path = get_active_model_path()
+    model_ready = model_path is not None
+    info = {"status": "ok", "model_ready": model_ready, "model_path": str(model_path) if model_path else None}
     if model_ready:
         try:
             p = get_predictor()
             info["arch"] = p.arch
+            info["backend"] = p.backend
             info["classes"] = p.class_names
             info["best_val_acc"] = p.best_val_acc
         except Exception as exc:
@@ -61,7 +75,7 @@ async def health():
 
 @app.post("/api/predict")
 async def api_predict(file: UploadFile = File(...)):
-    if not MODEL_PATH.exists():
+    if get_active_model_path() is None:
         raise HTTPException(
             status_code=503,
             detail="Model belum dilatih. Jalankan 'python train.py' terlebih dahulu.",

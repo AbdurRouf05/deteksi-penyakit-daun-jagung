@@ -1,0 +1,12 @@
+torch
+torchvision
+pillow
+numpy
+scikit-learn
+matplotlib
+seaborn
+tqdm
+fastapi
+uvicorn
+python-multipart
+onnxruntime

@@ -1,24 +1,25 @@
 """
 Modul Inferensi (Prediksi) Model CNN Penyakit Daun Jagung.
 
-Bisa diimpor oleh aplikasi web (FastAPI/Streamlit/Flask) maupun dijalankan via terminal:
+Mendukung dua backend:
+1. ONNX Runtime (.onnx) — ringan & cepat untuk server web/Vercel (tanpa PyTorch).
+2. PyTorch (.pth) — fallback jika file .onnx tidak tersedia.
+
+Bisa diimpor oleh aplikasi web (FastAPI) maupun dijalankan via terminal:
     python predict.py "path/ke/gambar_daun.jpg"
 """
 
 import io
+import json
 import sys
 from pathlib import Path
-from typing import Dict, Union
+from typing import Dict, List, Optional, Union
 
-import torch
-import torch.nn.functional as F
+import numpy as np
 from PIL import Image, ImageOps
-from torchvision import transforms
 
-from model import build_model
-
-IMAGENET_MEAN = [0.485, 0.456, 0.406]
-IMAGENET_STD = [0.229, 0.224, 0.225]
+IMAGENET_MEAN = np.array([0.485, 0.456, 0.406], dtype=np.float32)
+IMAGENET_STD = np.array([0.229, 0.224, 0.225], dtype=np.float32)
 
 DISEASE_INFO: Dict[str, Dict[str, str]] = {
     "Common Rust": {
@@ -93,6 +94,21 @@ DISEASE_INFO: Dict[str, Dict[str, str]] = {
 }
 
 
+def _softmax(logits: np.ndarray) -> np.ndarray:
+    shifted = logits - np.max(logits)
+    exp = np.exp(shifted)
+    return exp / np.sum(exp)
+
+
+def _preprocess_pil(image: Image.Image, img_size: int) -> np.ndarray:
+    img = ImageOps.exif_transpose(image).convert("RGB")
+    img = img.resize((img_size, img_size), Image.Resampling.BILINEAR)
+    arr = np.asarray(img, dtype=np.float32) / 255.0
+    arr = (arr - IMAGENET_MEAN) / IMAGENET_STD
+    arr = np.transpose(arr, (2, 0, 1))  # HWC -> CHW
+    return np.expand_dims(arr, axis=0).astype(np.float32)
+
+
 class CornLeafPredictor:
     """Wrapper model CNN terlatih untuk prediksi citra daun jagung."""
 
@@ -104,6 +120,46 @@ class CornLeafPredictor:
                 "Jalankan train.py terlebih dahulu untuk melatih model."
             )
 
+        self.backend = "onnx" if self.model_path.suffix.lower() == ".onnx" else "pytorch"
+        self.img_size = 224
+        self.arch = "mobilenet_v2"
+        self.best_val_acc: Optional[float] = None
+        self.class_names: List[str] = []
+
+        if self.backend == "onnx":
+            self._init_onnx()
+        else:
+            self._init_pytorch()
+
+    def _init_onnx(self) -> None:
+        import onnxruntime as ort
+
+        meta_path = self.model_path.parent / "model_meta.json"
+        class_path = self.model_path.parent / "class_names.json"
+
+        if meta_path.exists():
+            meta = json.loads(meta_path.read_text(encoding="utf-8"))
+            self.arch = meta.get("arch", "mobilenet_v2")
+            self.img_size = int(meta.get("img_size", 224))
+            self.best_val_acc = meta.get("best_val_acc", None)
+            self.class_names = list(meta.get("class_names", []))
+        elif class_path.exists():
+            self.class_names = list(json.loads(class_path.read_text(encoding="utf-8")))
+
+        if not self.class_names:
+            self.class_names = list(DISEASE_INFO.keys())
+
+        self.session = ort.InferenceSession(
+            str(self.model_path),
+            providers=["CPUExecutionProvider"],
+        )
+        self.input_name = self.session.get_inputs()[0].name
+
+    def _init_pytorch(self) -> None:
+        import torch
+        from model import build_model
+
+        self.torch = torch
         self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
         checkpoint = torch.load(self.model_path, map_location=self.device, weights_only=True)
 
@@ -121,25 +177,21 @@ class CornLeafPredictor:
         self.model.load_state_dict(checkpoint["model_state_dict"])
         self.model.eval()
 
-        self.transform = transforms.Compose(
-            [
-                transforms.Resize((self.img_size, self.img_size)),
-                transforms.ToTensor(),
-                transforms.Normalize(mean=IMAGENET_MEAN, std=IMAGENET_STD),
-            ]
-        )
-
-    @torch.no_grad()
     def predict_pil(self, image: Image.Image) -> dict:
-        img = ImageOps.exif_transpose(image).convert("RGB")
-        tensor = self.transform(img).unsqueeze(0).to(self.device)
+        arr = _preprocess_pil(image, self.img_size)
 
-        logits = self.model(tensor)
-        probs = F.softmax(logits, dim=1)[0].cpu().tolist()
+        if self.backend == "onnx":
+            logits = self.session.run(None, {self.input_name: arr})[0][0]
+            probs = _softmax(logits).tolist()
+        else:
+            with self.torch.no_grad():
+                tensor = self.torch.from_numpy(arr).to(self.device)
+                logits = self.model(tensor)
+                probs = self.torch.softmax(logits, dim=1)[0].cpu().tolist()
 
         ranked = sorted(
             [
-                {"label": name, "confidence": round(prob * 100.0, 2)}
+                {"label": name, "confidence": round(float(prob) * 100.0, 2)}
                 for name, prob in zip(self.class_names, probs)
             ],
             key=lambda x: x["confidence"],
@@ -183,8 +235,12 @@ if __name__ == "__main__":
         print("Penggunaan: python predict.py <path_gambar_daun>")
         sys.exit(1)
 
-    default_model = Path(__file__).resolve().parent / "models" / "corn_leaf_cnn.pth"
-    predictor = CornLeafPredictor(default_model)
+    base = Path(__file__).resolve().parent / "models"
+    onnx_model = base / "corn_leaf_cnn.onnx"
+    pth_model = base / "corn_leaf_cnn.pth"
+    chosen = onnx_model if onnx_model.exists() else pth_model
+
+    predictor = CornLeafPredictor(chosen)
     result = predictor.predict_file(sys.argv[1])
 
     print("\n=== HASIL PREDIKSI DAUN JAGUNG ===")

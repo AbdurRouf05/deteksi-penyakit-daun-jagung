@@ -1,0 +1,13 @@
+{
+  "arch": "mobilenet_v2",
+  "img_size": 224,
+  "best_val_acc": 0.9892415277030662,
+  "test_acc": 0.9892,
+  "class_names": [
+    "Common Rust",
+    "Corn Leaf Blight",
+    "Gray Leaf Spot",
+    "Healthy",
+    "Insects damage"
+  ]
+}

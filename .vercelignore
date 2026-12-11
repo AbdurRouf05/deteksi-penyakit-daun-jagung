@@ -1,0 +1,11 @@
+models/corn_leaf_cnn.pth
+outputs/
+train.py
+train_colab.ipynb
+model.py
+CATATAN_LENGKAP_PROYEK.pdf
+PANDUAN_SETUP.md
+README.md
+requirements-train.txt
+__pycache__/
+.git/

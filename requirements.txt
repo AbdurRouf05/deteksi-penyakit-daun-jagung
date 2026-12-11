@@ -1,11 +1,6 @@
-torch
-torchvision
+fastapi
+python-multipart
 pillow
 numpy
-scikit-learn
-matplotlib
-seaborn
-tqdm
-fastapi
+onnxruntime
 uvicorn
-python-multipart

@@ -341,6 +341,40 @@
       if (e.dataTransfer.files.length > 0) handleFile(e.dataTransfer.files[0]);
     });
 
+    function compressImageIfNeeded(file, maxDim = 800) {
+      return new Promise((resolve) => {
+        if (!file.type.startsWith("image/") || file.size <= 1024 * 1024) {
+          resolve(file);
+          return;
+        }
+        const img = new Image();
+        const url = URL.createObjectURL(file);
+        img.onload = () => {
+          URL.revokeObjectURL(url);
+          let { width, height } = img;
+          if (width > maxDim || height > maxDim) {
+            const scale = maxDim / Math.max(width, height);
+            width = Math.round(width * scale);
+            height = Math.round(height * scale);
+          }
+          const canvas = document.createElement("canvas");
+          canvas.width = width;
+          canvas.height = height;
+          canvas.getContext("2d").drawImage(img, 0, 0, width, height);
+          canvas.toBlob(
+            (blob) => resolve(blob ? new File([blob], "leaf.jpg", { type: "image/jpeg" }) : file),
+            "image/jpeg",
+            0.88
+          );
+        };
+        img.onerror = () => {
+          URL.revokeObjectURL(url);
+          resolve(file);
+        };
+        img.src = url;
+      });
+    }
+
     predictBtn.addEventListener("click", async () => {
       if (!selectedFile) return;
       errorMsg.style.display = "none";
@@ -348,8 +382,9 @@
       predictBtn.textContent = "Menganalisis gambar...";
 
       try {
+        const uploadFile = await compressImageIfNeeded(selectedFile);
         const formData = new FormData();
-        formData.append("file", selectedFile);
+        formData.append("file", uploadFile);
 
         const res = await fetch("/api/predict", { method: "POST", body: formData });
         const data = await res.json();
